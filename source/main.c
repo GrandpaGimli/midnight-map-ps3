@@ -23,46 +23,40 @@ static void sys_event_cb(u64 status, u64 param, void *userdata) {
     if (status == SYSUTIL_EXIT_GAME) g_running = 0;
 }
 
-static MATRIX mat_mul_rm(const MATRIX *a, const MATRIX *b) {
-    MATRIX r;
-    for (int i = 0; i < 4; i++)
-        for (int j = 0; j < 4; j++)
-            r.data[i][j] = a->data[i][0]*b->data[0][j] + a->data[i][1]*b->data[1][j]
-                         + a->data[i][2]*b->data[2][j] + a->data[i][3]*b->data[3][j];
-    return r;
-}
+/*
+ * Tiny3D 3D space: after the divide by w, x/y are PIXELS on a 1920x1080 canvas
+ * (0,0 = centre), not -1..1. Vectors are rows: v * ModelView * Projection.
+ */
+#define FOCAL_PX    1300.0f   /* bigger = zoom in */
+#define DEPTH_SCALE 256.0f    /* depth buffer covers 0..256 world units */
 
-static MATRIX mat_persp_rm(float fov_deg, float aspect, float zn, float zf) {
-    float f = 1.0f / tanf(fov_deg * 0.00872664626f);
-    MATRIX p;
-    for (int i = 0; i < 4; i++)
-        for (int j = 0; j < 4; j++)
-            p.data[i][j] = 0.0f;
-    p.data[0][0] = f / aspect;
-    p.data[1][1] = -f;
-    p.data[2][2] = zf / (zf - zn);
-    p.data[2][3] = -(zn * zf) / (zf - zn);
-    p.data[3][2] = 1.0f;
-    return p;
-}
-
-static MATRIX mat_look_at(Vec3 eye, Vec3 center, Vec3 up) {
-    float fx = center.x - eye.x, fy = center.y - eye.y, fz = center.z - eye.z;
+static MATRIX camera_view(Vec3 eye, Vec3 at) {
+    float fx = at.x - eye.x, fy = at.y - eye.y, fz = at.z - eye.z;
     float fl = sqrtf(fx*fx + fy*fy + fz*fz) + 1e-6f;
     fx /= fl; fy /= fl; fz /= fl;
-    float sx = fy*up.z - fz*up.y, sy = fz*up.x - fx*up.z, sz = fx*up.y - fy*up.x;
-    float sl = sqrtf(sx*sx + sy*sy + sz*sz) + 1e-6f;
-    sx /= sl; sy /= sl; sz /= sl;
-    float ux = sy*fz - sz*fy, uy = sz*fx - sx*fz, uz = sx*fy - sy*fx;
-    MATRIX m;
-    for (int i = 0; i < 4; i++)
-        for (int j = 0; j < 4; j++)
-            m.data[i][j] = 0.0f;
-    m.data[0][0] = sx; m.data[0][1] = sy; m.data[0][2] = sz; m.data[0][3] = -(sx*eye.x + sy*eye.y + sz*eye.z);
-    m.data[1][0] = ux; m.data[1][1] = uy; m.data[1][2] = uz; m.data[1][3] = -(ux*eye.x + uy*eye.y + uz*eye.z);
-    m.data[2][0] = fx; m.data[2][1] = fy; m.data[2][2] = fz; m.data[2][3] = -(fx*eye.x + fy*eye.y + fz*eye.z);
-    m.data[3][3] = 1.0f;
+    float sx = -fz, sz = fx;                       /* right = forward x up */
+    float sl = sqrtf(sx*sx + sz*sz) + 1e-6f;
+    sx /= sl; sz /= sl;
+    float ux = -sz*fy, uy = sz*fx - sx*fz, uz = sx*fy;
+    MATRIX m = {{
+        { sx,   ux,   fx,   0.0f },
+        { 0.0f, uy,   fy,   0.0f },
+        { sz,   uz,   fz,   0.0f },
+        { -(sx*eye.x + sz*eye.z),
+          -(ux*eye.x + uy*eye.y + uz*eye.z),
+          -(fx*eye.x + fy*eye.y + fz*eye.z), 1.0f }
+    }};
     return m;
+}
+
+static MATRIX camera_proj(void) {
+    MATRIX p = {{
+        { FOCAL_PX, 0.0f,      0.0f,        0.0f },
+        { 0.0f,     -FOCAL_PX, 0.0f,        0.0f },
+        { 0.0f,     0.0f,      DEPTH_SCALE, 1.0f },
+        { 0.0f,     0.0f,      0.0f,        0.0f }
+    }};
+    return p;
 }
 
 static void vp(float x, float y, float z, float r, float g, float b, float a) {
@@ -124,13 +118,15 @@ static void draw_text_wrapped(float x, float y, float scale, int max_chars,
     }
 }
 
-static int project_to_2d(Vec3 w, const MATRIX *mvp, float *sx, float *sy) {
-    float cx = mvp->data[0][0]*w.x + mvp->data[0][1]*w.y + mvp->data[0][2]*w.z + mvp->data[0][3];
-    float cy = mvp->data[1][0]*w.x + mvp->data[1][1]*w.y + mvp->data[1][2]*w.z + mvp->data[1][3];
-    float cw = mvp->data[3][0]*w.x + mvp->data[3][1]*w.y + mvp->data[3][2]*w.z + mvp->data[3][3];
-    if (cw <= 0.1f) return 0;
-    *sx = ((cx / cw) * 0.5f + 0.5f) * 848.0f;
-    *sy = ((cy / cw) * 0.5f + 0.5f) * 512.0f;
+/* World point -> 848x512 HUD coordinates (tuned for 720p output) */
+static int project_to_2d(Vec3 w, const MATRIX *view, float *sx, float *sy) {
+    const float (*m)[4] = view->data;
+    float x = w.x*m[0][0] + w.y*m[1][0] + w.z*m[2][0] + m[3][0];
+    float y = w.x*m[0][1] + w.y*m[1][1] + w.z*m[2][1] + m[3][1];
+    float z = w.x*m[0][2] + w.y*m[1][2] + w.z*m[2][2] + m[3][2];
+    if (z <= 0.1f) return 0;
+    *sx = 422.0f + 0.480f * FOCAL_PX * x / z;
+    *sy = 255.0f - 0.507f * FOCAL_PX * y / z;
     return 1;
 }
 
@@ -206,12 +202,13 @@ static void draw_player(const Player *p, float t) {
         float wag = sinf(t * 14.0f) * 0.16f;
         draw_box_c(px - fx * 0.44f + wag, py + 0.50f, pz - fz * 0.44f, 0.10f, 0.30f, 0.10f, 0.12f, 0.13f, 0.16f, 1.0f);
     } else {
-        draw_box_c(px, py + 0.68f, pz, 0.88f, 1.02f, 0.68f, 0.22f, 0.52f, 0.28f, 1.0f);
-        draw_box_c(px, py + 1.32f, pz, 0.64f, 0.52f, 0.58f, 0.26f, 0.62f, 0.30f, 1.0f);
-        draw_box_c(px - 0.28f, py + 1.72f, pz, 0.14f, 0.38f, 0.14f, 0.44f, 0.30f, 0.18f, 1.0f);
-        draw_box_c(px + 0.28f, py + 1.72f, pz, 0.14f, 0.38f, 0.14f, 0.44f, 0.30f, 0.18f, 1.0f);
-        draw_box_c(px + fx * 0.30f - fz * 0.14f, py + 1.36f, pz + fz * 0.30f + fx * 0.14f, 0.10f, 0.10f, 0.08f, 0.55f, 1.0f, 0.72f, 1.0f);
-        draw_box_c(px + fx * 0.30f + fz * 0.14f, py + 1.36f, pz + fz * 0.30f - fx * 0.14f, 0.10f, 0.10f, 0.08f, 0.55f, 1.0f, 0.72f, 1.0f);
+        /* Bramble: compact, smaller than Buttercup */
+        draw_box_c(px, py + 0.26f, pz, 0.34f, 0.38f, 0.28f, 0.22f, 0.52f, 0.28f, 1.0f);
+        draw_box_c(px, py + 0.52f, pz, 0.26f, 0.20f, 0.24f, 0.26f, 0.62f, 0.30f, 1.0f);
+        draw_box_c(px - 0.10f, py + 0.67f, pz, 0.06f, 0.12f, 0.06f, 0.95f, 0.55f, 0.75f, 1.0f);
+        draw_box_c(px + 0.10f, py + 0.67f, pz, 0.06f, 0.12f, 0.06f, 0.98f, 0.82f, 0.30f, 1.0f);
+        draw_box_c(px + fx * 0.13f - fz * 0.06f, py + 0.54f, pz + fz * 0.13f + fx * 0.06f, 0.05f, 0.05f, 0.04f, 0.55f, 1.0f, 0.72f, 1.0f);
+        draw_box_c(px + fx * 0.13f + fz * 0.06f, py + 0.54f, pz + fz * 0.13f - fx * 0.06f, 0.05f, 0.05f, 0.04f, 0.55f, 1.0f, 0.72f, 1.0f);
     }
 }
 
@@ -337,50 +334,6 @@ static void poll_pads(PadSample out[MAX_PLAYERS]) {
     }
 }
 
-static void build_tiny3d_mvp(Vec3 eye, Vec3 target, float fov_deg, float aspect, float zn, float zf, MATRIX *out_t) {
-    float f = 1.0f / tanf(fov_deg * 0.5f * 3.14159265f / 180.0f);
-    float fx = target.x - eye.x, fy = target.y - eye.y, fz = target.z - eye.z;
-    float fl = sqrtf(fx*fx + fy*fy + fz*fz) + 1e-6f;
-    fx /= fl; fy /= fl; fz /= fl;
-
-    float upx = 0.0f, upy = 1.0f, upz = 0.0f;
-    float sx = fy*upz - fz*upy, sy = fz*upx - fx*upz, sz = fx*upy - fy*upx;
-    float sl = sqrtf(sx*sx + sy*sy + sz*sz) + 1e-6f;
-    sx /= sl; sy /= sl; sz /= sl;
-
-    float ux = sy*fz - sz*fy, uy = sz*fx - sx*fz, uz = sx*fy - sy*fx;
-
-    float v[16] = {
-         sx,  ux, -fx, 0.0f,
-         sy,  uy, -fy, 0.0f,
-         sz,  uz, -fz, 0.0f,
-        -(sx*eye.x + sy*eye.y + sz*eye.z),
-        -(ux*eye.x + uy*eye.y + uz*eye.z),
-         (fx*eye.x + fy*eye.y + fz*eye.z),
-         1.0f
-    };
-
-    float nf = 1.0f / (zn - zf);
-    float pmat[16] = {
-        f / aspect, 0.0f, 0.0f, 0.0f,
-        0.0f,          f, 0.0f, 0.0f,
-        0.0f,       0.0f, (zf + zn) * nf, -1.0f,
-        0.0f,       0.0f, 2.0f * zf * zn * nf, 0.0f
-    };
-
-    float m[16] = {0};
-    for (int c = 0; c < 4; c++) {
-        for (int r = 0; r < 4; r++) {
-            float sum = 0.0f;
-            for (int k = 0; k < 4; k++) sum += pmat[k*4 + r] * v[c*4 + k];
-            m[c*4 + r] = sum;
-        }
-    }
-    for (int r = 0; r < 4; r++)
-        for (int c = 0; c < 4; c++)
-            out_t->data[r][c] = m[c*4 + r];
-}
-
 int main(int argc, char *argv[]) {
     (void)argc; (void)argv;
 
@@ -411,22 +364,10 @@ int main(int argc, char *argv[]) {
 
         tiny3d_Project3D();
 
-        MATRIX proj_hud = mat_persp_rm(55.0f, 16.0f / 9.0f, 0.5f, 220.0f);
-        MATRIX view_hud = mat_look_at(g_game.cam_pos, g_game.cam_target, (Vec3){ 0.0f, 1.0f, 0.0f });
-        MATRIX mvp_hud  = mat_mul_rm(&proj_hud, &view_hud);
-        /* wargio/tiny3D expects column-major matrices: transpose row-major proj_hud & view_hud once */
-        MATRIX proj_cm, view_cm;
-        for (int r = 0; r < 4; r++) {
-            for (int c = 0; c < 4; c++) {
-                proj_cm.data[c][r] = proj_hud.data[r][c];
-                view_cm.data[c][r] = view_hud.data[r][c];
-            }
-        }
-        /* Keep near/far positive and non-degenerate in RSX clip space */
-        proj_cm.data[2][2] = -proj_cm.data[2][2];
-        proj_cm.data[3][2] = -proj_cm.data[3][2];
-        tiny3d_SetProjectionMatrix(&proj_cm);
-        tiny3d_SetMatrixModelView(&view_cm);
+        MATRIX view = camera_view(g_game.cam_pos, g_game.cam_target);
+        MATRIX proj = camera_proj();
+        tiny3d_SetProjectionMatrix(&proj);
+        tiny3d_SetMatrixModelView(&view);
 
         tiny3d_SetLightsOff();
         tiny3d_SetAmbientLight(0.85f, 0.85f, 0.90f);
@@ -459,7 +400,7 @@ int main(int argc, char *argv[]) {
         tiny3d_Project2D();
         MATRIX id = MatrixIdentity();
         tiny3d_SetMatrixModelView(&id);
-        draw_hud(&g_game, &mvp_hud);
+        draw_hud(&g_game, &view);
 
         tiny3d_Flip();
     }
