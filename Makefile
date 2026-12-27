@@ -16,8 +16,8 @@ endif
 
 include $(PSL1GHT)/ppu_rules
 
-CFLAGS      += -O2 -Wall -Wextra -std=gnu99 -I$(PORTLIBS)/include -I$(TOPDIR)/source
-LDFLAGS     += -L$(PORTLIBS)/lib
+CFLAGS      += -O2 -Wall -Wextra -std=gnu99 -I$(PSL1GHT)/ppu/include -I$(PORTLIBS)/include -I$(TOPDIR)/source
+LDFLAGS     += -L$(PSL1GHT)/ppu/lib -L$(PORTLIBS)/lib
 LIBS        := -ltiny3d -lrsx -lgcm_sys -lsysutil -lio -lm
 
 ifneq ($(BUILD),$(notdir $(CURDIR)))
