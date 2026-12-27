@@ -1,0 +1,95 @@
+name: Build PS3 PKG
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ps3:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl make git build-essential libelf1 python3 python3-pil
+          curl -sL http://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2_amd64.deb -o /tmp/libssl.deb
+          sudo dpkg -i /tmp/libssl.deb
+          rm -f /tmp/libssl.deb
+
+      - name: Install PS3DEV + PSL1GHT toolchain
+        run: |
+          sudo mkdir -p /ps3dev
+          curl -sL https://github.com/bucanero/ps3toolchain/releases/download/ubuntu-latest-fad3b5fb/ps3dev-ubuntu-latest-2020-08-31.tar.gz | sudo tar xz -C /
+          sudo curl -sL https://github.com/ps3dev/PSL1GHT/raw/master/ppu/include/sysutil/sysutil.h -o /ps3dev/ppu/include/sysutil/sysutil.h
+          sudo chown -R "$USER:$USER" /ps3dev
+
+      - name: Build and install tiny3D library (no ps3soundlib needed)
+        env:
+          PS3DEV: /ps3dev
+          PSL1GHT: /ps3dev
+          PORTLIBS: /ps3dev/portlibs/ppu
+          PATH: /ps3dev/bin:/ps3dev/ppu/bin:/ps3dev/spu/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+        run: |
+          mkdir -p "$PORTLIBS/include" "$PORTLIBS/lib"
+          git clone --depth 1 https://github.com/wargio/tiny3D.git /tmp/tiny3D
+          make -C /tmp/tiny3D/lib
+          cp -f /tmp/tiny3D/lib/libtiny3d.a "$PORTLIBS/lib/" 2>/dev/null \vert{}\vert{} cp -f /tmp/tiny3D/lib/build/libtiny3d.a "$PORTLIBS/lib/" 2>/dev/null || find /tmp/tiny3D -name "libtiny3d.a" -exec cp -f {} "$PORTLIBS/lib/" \;
+          cp -f /tmp/tiny3D/lib/include/*.h "$PORTLIBS/include/" 2>/dev/null || find /tmp/tiny3D/lib -name "*.h" -exec cp -f {} "$PORTLIBS/include/" \;
+          rm -rf /tmp/tiny3D
+
+      - name: Generate placeholder XMB art if missing
+        run: |
+          python3 - <<'EOF'
+          import os
+          from PIL import Image, ImageDraw
+
+          if not os.path.exists("ICON0.PNG"):
+              img = Image.new("RGB", (320, 176), (10, 31, 40))
+              d = ImageDraw.Draw(img)
+              for y in range(176):
+                  t = y / 175.0
+                  d.line([(0, y), (320, y)], fill=(int(10 + 18*t), int(34 + 52*t), int(48 + 38*t)))
+              d.ellipse([205, 18, 295, 108], fill=(115, 62, 185))
+              d.ellipse([222, 34, 278, 90], fill=(242, 196, 86))
+              d.rectangle([0, 118, 320, 176], fill=(38, 86, 46))
+              d.text((18, 42), "THE MIDNIGHT MAP", fill=(250, 224, 130))
+              d.text((18, 66), "& THE MOSS GUARDIAN", fill=(165, 240, 210))
+              d.text((18, 136), "WALKER  ROBERT  BUTTERCUP  BRAMBLE", fill=(235, 255, 225))
+              img.save("ICON0.PNG")
+
+          if not os.path.exists("PIC1.PNG"):
+              bg = Image.new("RGB", (1280, 720), (8, 26, 36))
+              d = ImageDraw.Draw(bg)
+              for y in range(720):
+                  t = y / 719.0
+                  d.line([(0, y), (1280, y)], fill=(int(8 + 20*t), int(28 + 44*t), int(44 + 28*t)))
+              d.polygon([(590, 420), (610, 140), (675, 135), (695, 420)], fill=(20, 46, 52))
+              d.rectangle([626, 225, 646, 255], fill=(255, 190, 92))
+              d.rectangle([652, 240, 668, 265], fill=(255, 165, 72))
+              d.ellipse([180, 490, 1120, 820], fill=(32, 74, 42))
+              d.ellipse([260, 560, 980, 860], fill=(20, 72, 112))
+              bg.save("PIC1.PNG")
+          EOF
+
+      - name: Compile ELF, SELF, and PKG
+        env:
+          PS3DEV: /ps3dev
+          PSL1GHT: /ps3dev
+          PORTLIBS: /ps3dev/portlibs/ppu
+          PATH: /ps3dev/bin:/ps3dev/ppu/bin:/ps3dev/spu/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+        run: |
+          make
+          make pkg-prep
+          make pkg
+          ls -lh *.pkg
+
+      - name: Upload PS3 PKG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MidnightMapPS3-PKG
+          path: "*.pkg"
