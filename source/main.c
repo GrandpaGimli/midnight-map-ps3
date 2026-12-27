@@ -367,16 +367,18 @@ int main(int argc, char *argv[]) {
 
         tiny3d_Project3D();
 
-        MATRIX proj = mat_persp_rm(55.0f, 16.0f / 9.0f, 2.0f, 80.0f);
+        MATRIX proj = mat_persp_rm(55.0f, 16.0f / 9.0f, 0.5f, 180.0f);
         MATRIX view = mat_look_at(g_game.cam_pos, g_game.cam_target, (Vec3){ 0.0f, 1.0f, 0.0f });
         MATRIX mvp  = mat_mul_rm(&proj, &view);
-        MATRIX id3d = MatrixIdentity();
-        MATRIX mvp_t;
-        for (int i = 0; i < 4; i++)
-            for (int j = 0; j < 4; j++)
-                mvp_t.data[i][j] = mvp.data[j][i];
-        tiny3d_SetProjectionMatrix(&mvp_t);
-        tiny3d_SetMatrixModelView(&id3d);
+        MATRIX proj_t, view_t;
+        for (int i = 0; i < 4; i++) {
+            for (int j = 0; j < 4; j++) {
+                proj_t.data[i][j] = proj.data[j][i];
+                view_t.data[i][j] = view.data[j][i];
+            }
+        }
+        tiny3d_SetProjectionMatrix(&proj_t);
+        tiny3d_SetMatrixModelView(&view_t);
 
         tiny3d_SetLightsOff();
         tiny3d_SetAmbientLight(0.85f, 0.85f, 0.90f);
