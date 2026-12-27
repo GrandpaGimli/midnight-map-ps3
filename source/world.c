@@ -241,38 +241,54 @@ void draw_critter(const Critter *c) {
     draw_box(c->pos.x + 0.16f, c->pos.y + 0.56f, c->pos.z + 0.37f, 0.14f, 0.14f, 0.06f, 1.0f, 0.96f, 0.40f, 1.0f);
 }
 
-float world_ground_height(float x, float z) {
+
+float world_ground_height(float x, float z, int *on_water, int *on_stairs) {
+    if (on_water) *on_water = 0;
+    if (on_stairs) *on_stairs = 0;
+
     /* Upper mossy ledge by the glowing doorway */
     if (x >= -1.2f && x <= 5.2f && z >= -9.3f && z <= -5.1f) {
         return 4.0f;
     }
     /* 11-step curved stone staircase ramp */
     if (x >= -4.9f && x <= 1.5f && z >= -6.6f && z <= -1.6f) {
+        if (on_stairs) *on_stairs = 1;
         float t = clampf((x + 4.9f) / 6.4f, 0.0f, 1.0f);
         return 0.25f + t * 3.45f;
     }
     /* Center stepping-stone island in the foreground pond */
     float dx = x, dz = z - 4.6f;
-    if (dx * dx + dz * dz <= 1.5f * 1.5f) {
+    float d2 = dx * dx + dz * dz;
+    if (d2 <= 1.5f * 1.5f) {
         return 0.20f;
+    }
+    if (d2 <= 4.6f * 4.6f) {
+        if (on_water) *on_water = 1;
+        return -0.25f;
     }
     return 0.0f;
 }
 
-void world_resolve_bounds(Vec3 *pos, float radius) {
-    float max_x = 11.5f - radius;
-    float min_z = -8.2f + radius;
-    float max_z =  8.2f - radius;
+void world_resolve_bounds(Vec3 *pos, int *fell_in_pond) {
+    float max_x = 11.5f - 0.5f;
+    float min_z = -8.2f + 0.5f;
+    float max_z =  8.2f - 0.5f;
     if (pos->x < -max_x) pos->x = -max_x;
     if (pos->x >  max_x) pos->x =  max_x;
     if (pos->z <  min_z) pos->z =  min_z;
     if (pos->z >  max_z) pos->z =  max_z;
+
+    if (fell_in_pond) {
+        float dx = pos->x, dz = pos->z - 4.6f;
+        float d2 = dx * dx + dz * dz;
+        *fell_in_pond = (d2 > 1.5f * 1.5f && d2 <= 4.6f * 4.6f && pos->y <= 0.02f) ? 1 : 0;
+    }
 }
 
-Vec3 world_get_switch_pos(void) {
-    return (Vec3){ -5.5f, 0.0f, 2.8f };
+void world_get_switch_pos(Vec3 *out) {
+    if (out) *out = (Vec3){ -5.5f, 0.0f, 2.8f };
 }
 
-Vec3 world_get_door_pos(void) {
-    return (Vec3){ 2.0f, 4.0f, -7.6f };
+void world_get_door_pos(Vec3 *out) {
+    if (out) *out = (Vec3){ 2.0f, 4.0f, -7.6f };
 }
