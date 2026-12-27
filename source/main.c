@@ -338,7 +338,7 @@ int main(int argc, char *argv[]) {
         poll_pads(pads);
         game_update(&g_game, pads, fixed_dt);
 
-        tiny3d_Clear(0x0A1F28FF, TINY3D_CLEAR_ALL);
+        tiny3d_Clear(0xFF0A1F28, TINY3D_CLEAR_ALL);
 
         tiny3d_AlphaTest(1, 0x0, TINY3D_ALPHA_FUNC_GEQUAL);
         tiny3d_BlendFunc(
