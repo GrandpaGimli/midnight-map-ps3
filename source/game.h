@@ -8,7 +8,7 @@
 #define MAX_PARTICLES    96
 #define MAX_POPUPS       24
 #define MAX_BOLTS        12
-#define MAX_PADS         4
+#define MAX_MUSHROOM_PADS         4
 #define MAX_STORY_LINES  24
 #define MAX_STORY_TEXT   160
 
@@ -131,7 +131,7 @@ typedef struct {
     Particle particles[MAX_PARTICLES];
     FloatPopup popups[MAX_POPUPS];
     LightBolt bolts[MAX_BOLTS];
-    MushroomPad pads[MAX_PADS];
+    MushroomPad pads[MAX_MUSHROOM_PADS];
 
     u32 prev_start[MAX_PLAYERS];
     u32 prev_cross[MAX_PLAYERS];

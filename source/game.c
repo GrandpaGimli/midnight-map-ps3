@@ -205,7 +205,7 @@ static void trigger_special(GameState *gs, Player *p) {
         }
     } else if (p->id == CHAR_BRAMBLE) {
         static int pad_idx = 0;
-        MushroomPad *mp = &gs->pads[pad_idx % MAX_PADS];
+        MushroomPad *mp = &gs->pads[pad_idx % MAX_MUSHROOM_PADS];
         pad_idx++;
         mp->active = 1;
         mp->pos = (Vec3){ p->pos.x + sinf(p->yaw) * 1.4f, p->pos.y, p->pos.z + cosf(p->yaw) * 1.4f };
@@ -398,7 +398,7 @@ void game_update(GameState *gs, const PadSample pads[MAX_PLAYERS], float dt) {
         if (p->pos.y <= gy) { p->pos.y = gy; p->vel.y = 0.0f; p->grounded = 1; }
         else { p->grounded = 0; }
 
-        for (int m = 0; m < MAX_PADS; m++) {
+        for (int m = 0; m < MAX_MUSHROOM_PADS; m++) {
             MushroomPad *mp = &gs->pads[m];
             if (!mp->active) continue;
             if (dist2d(p->pos.x, p->pos.z, mp->pos.x, mp->pos.z) < mp->radius && fabsf(p->pos.y - mp->pos.y) < 0.7f) {
@@ -520,7 +520,7 @@ void game_update(GameState *gs, const PadSample pads[MAX_PLAYERS], float dt) {
         fp->pos.y += 1.4f * dt;
     }
 
-    for (int i = 0; i < MAX_PADS; i++) {
+    for (int i = 0; i < MAX_MUSHROOM_PADS; i++) {
         if (gs->pads[i].active) gs->pads[i].pulse += dt * 3.5f;
     }
 

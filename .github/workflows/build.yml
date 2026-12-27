@@ -83,7 +83,7 @@ jobs:
           PORTLIBS: /ps3dev/portlibs/ppu
           PATH: /ps3dev/bin:/ps3dev/ppu/bin:/ps3dev/spu/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         run: |
-          make
+          make || (sed -n "50,65p" /ps3dev/base_rules; grep -E "CC|LD|LIB" /ps3dev/ppu_rules; exit 1)
           make pkg-prep
           make pkg
           ls -lh *.pkg

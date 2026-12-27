@@ -362,7 +362,7 @@ int main(int argc, char *argv[]) {
 
         world_draw(&g_game);
 
-        for (int i = 0; i < MAX_PADS; i++) {
+        for (int i = 0; i < MAX_MUSHROOM_PADS; i++) {
             if (!g_game.pads[i].active) continue;
             float s = 1.0f + 0.08f * sinf(g_game.pads[i].pulse);
             draw_box_c(g_game.pads[i].pos.x, g_game.pads[i].pos.y + 0.25f, g_game.pads[i].pos.z,
