@@ -371,7 +371,11 @@ int main(int argc, char *argv[]) {
         MATRIX view = mat_look_at(g_game.cam_pos, g_game.cam_target, (Vec3){ 0.0f, 1.0f, 0.0f });
         MATRIX mvp  = mat_mul_rm(&proj, &view);
         MATRIX id3d = MatrixIdentity();
-        tiny3d_SetProjectionMatrix(&mvp);
+        MATRIX mvp_t;
+        for (int i = 0; i < 4; i++)
+            for (int j = 0; j < 4; j++)
+                mvp_t.data[i][j] = mvp.data[j][i];
+        tiny3d_SetProjectionMatrix(&mvp_t);
         tiny3d_SetMatrixModelView(&id3d);
 
         tiny3d_SetLightsOff();
