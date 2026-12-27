@@ -23,28 +23,45 @@ static void sys_event_cb(u64 status, u64 param, void *userdata) {
     if (status == SYSUTIL_EXIT_GAME) g_running = 0;
 }
 
+static MATRIX mat_mul_rm(const MATRIX *a, const MATRIX *b) {
+    MATRIX r;
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 4; j++)
+            r.data[i][j] = a->data[i][0]*b->data[0][j] + a->data[i][1]*b->data[1][j]
+                         + a->data[i][2]*b->data[2][j] + a->data[i][3]*b->data[3][j];
+    return r;
+}
+
+static MATRIX mat_persp_rm(float fov_deg, float aspect, float zn, float zf) {
+    float f = 1.0f / tanf(fov_deg * 0.00872664626f);
+    MATRIX p;
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 4; j++)
+            p.data[i][j] = 0.0f;
+    p.data[0][0] = f / aspect;
+    p.data[1][1] = -f;
+    p.data[2][2] = zf / (zf - zn);
+    p.data[2][3] = -(zn * zf) / (zf - zn);
+    p.data[3][2] = 1.0f;
+    return p;
+}
+
 static MATRIX mat_look_at(Vec3 eye, Vec3 center, Vec3 up) {
     float fx = center.x - eye.x, fy = center.y - eye.y, fz = center.z - eye.z;
     float fl = sqrtf(fx*fx + fy*fy + fz*fz) + 1e-6f;
     fx /= fl; fy /= fl; fz /= fl;
-
-    float sx = fy * up.z - fz * up.y;
-    float sy = fz * up.x - fx * up.z;
-    float sz = fx * up.y - fy * up.x;
+    float sx = fy*up.z - fz*up.y, sy = fz*up.x - fx*up.z, sz = fx*up.y - fy*up.x;
     float sl = sqrtf(sx*sx + sy*sy + sz*sz) + 1e-6f;
     sx /= sl; sy /= sl; sz /= sl;
-
-    float ux = sy * fz - sz * fy;
-    float uy = sz * fx - sx * fz;
-    float uz = sx * fy - sy * fx;
-
-    MATRIX m = MatrixIdentity();
-    m.data[0][0] = sx;  m.data[1][0] = sy;  m.data[2][0] = sz;
-    m.data[0][1] = ux;  m.data[1][1] = uy;  m.data[2][1] = uz;
-    m.data[0][2] = -fx; m.data[1][2] = -fy; m.data[2][2] = -fz;
-    m.data[3][0] = -(sx * eye.x + sy * eye.y + sz * eye.z);
-    m.data[3][1] = -(ux * eye.x + uy * eye.y + uz * eye.z);
-    m.data[3][2] =  (fx * eye.x + fy * eye.y + fz * eye.z);
+    float ux = sy*fz - sz*fy, uy = sz*fx - sx*fz, uz = sx*fy - sy*fx;
+    MATRIX m;
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 4; j++)
+            m.data[i][j] = 0.0f;
+    m.data[0][0] = sx; m.data[0][1] = sy; m.data[0][2] = sz; m.data[0][3] = -(sx*eye.x + sy*eye.y + sz*eye.z);
+    m.data[1][0] = ux; m.data[1][1] = uy; m.data[1][2] = uz; m.data[1][3] = -(ux*eye.x + uy*eye.y + uz*eye.z);
+    m.data[2][0] = fx; m.data[2][1] = fy; m.data[2][2] = fz; m.data[2][3] = -(fx*eye.x + fy*eye.y + fz*eye.z);
+    m.data[3][3] = 1.0f;
     return m;
 }
 
@@ -108,12 +125,12 @@ static void draw_text_wrapped(float x, float y, float scale, int max_chars,
 }
 
 static int project_to_2d(Vec3 w, const MATRIX *mvp, float *sx, float *sy) {
-    float cx = w.x * mvp->data[0][0] + w.y * mvp->data[1][0] + w.z * mvp->data[2][0] + mvp->data[3][0];
-    float cy = w.x * mvp->data[0][1] + w.y * mvp->data[1][1] + w.z * mvp->data[2][1] + mvp->data[3][1];
-    float cw = w.x * mvp->data[0][3] + w.y * mvp->data[1][3] + w.z * mvp->data[2][3] + mvp->data[3][3];
+    float cx = mvp->data[0][0]*w.x + mvp->data[0][1]*w.y + mvp->data[0][2]*w.z + mvp->data[0][3];
+    float cy = mvp->data[1][0]*w.x + mvp->data[1][1]*w.y + mvp->data[1][2]*w.z + mvp->data[1][3];
+    float cw = mvp->data[3][0]*w.x + mvp->data[3][1]*w.y + mvp->data[3][2]*w.z + mvp->data[3][3];
     if (cw <= 0.1f) return 0;
     *sx = ((cx / cw) * 0.5f + 0.5f) * 848.0f;
-    *sy = (0.5f - (cy / cw) * 0.5f) * 512.0f;
+    *sy = ((cy / cw) * 0.5f + 0.5f) * 512.0f;
     return 1;
 }
 
@@ -350,12 +367,12 @@ int main(int argc, char *argv[]) {
 
         tiny3d_Project3D();
 
-        MATRIX proj = MatrixProjPerspective(55.0f, 9.0f / 16.0f, 0.5f, 180.0f);
+        MATRIX proj = mat_persp_rm(55.0f, 16.0f / 9.0f, 2.0f, 80.0f);
         MATRIX view = mat_look_at(g_game.cam_pos, g_game.cam_target, (Vec3){ 0.0f, 1.0f, 0.0f });
-        MATRIX mvp  = MatrixMultiply(view, proj);
-
-        tiny3d_SetProjectionMatrix(&proj);
-        tiny3d_SetMatrixModelView(&view);
+        MATRIX mvp  = mat_mul_rm(&proj, &view);
+        MATRIX id3d = MatrixIdentity();
+        tiny3d_SetProjectionMatrix(&mvp);
+        tiny3d_SetMatrixModelView(&id3d);
 
         tiny3d_SetLightsOff();
         tiny3d_SetAmbientLight(0.85f, 0.85f, 0.90f);
