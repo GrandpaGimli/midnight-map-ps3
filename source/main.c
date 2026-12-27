@@ -414,15 +414,19 @@ int main(int argc, char *argv[]) {
         MATRIX proj_hud = mat_persp_rm(55.0f, 16.0f / 9.0f, 0.5f, 220.0f);
         MATRIX view_hud = mat_look_at(g_game.cam_pos, g_game.cam_target, (Vec3){ 0.0f, 1.0f, 0.0f });
         MATRIX mvp_hud  = mat_mul_rm(&proj_hud, &view_hud);
-        MATRIX proj_t, view_t;
+        /* wargio/tiny3D expects column-major matrices: transpose row-major proj_hud & view_hud once */
+        MATRIX proj_cm, view_cm;
         for (int r = 0; r < 4; r++) {
             for (int c = 0; c < 4; c++) {
-                proj_t.data[r][c] = proj_hud.data[c][r];
-                view_t.data[r][c] = view_hud.data[c][r];
+                proj_cm.data[c][r] = proj_hud.data[r][c];
+                view_cm.data[c][r] = view_hud.data[r][c];
             }
         }
-        tiny3d_SetProjectionMatrix(&proj_t);
-        tiny3d_SetMatrixModelView(&view_t);
+        /* Keep near/far positive and non-degenerate in RSX clip space */
+        proj_cm.data[2][2] = -proj_cm.data[2][2];
+        proj_cm.data[3][2] = -proj_cm.data[3][2];
+        tiny3d_SetProjectionMatrix(&proj_cm);
+        tiny3d_SetMatrixModelView(&view_cm);
 
         tiny3d_SetLightsOff();
         tiny3d_SetAmbientLight(0.85f, 0.85f, 0.90f);
