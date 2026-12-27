@@ -337,6 +337,50 @@ static void poll_pads(PadSample out[MAX_PLAYERS]) {
     }
 }
 
+static void build_tiny3d_mvp(Vec3 eye, Vec3 target, float fov_deg, float aspect, float zn, float zf, MATRIX *out_t) {
+    float f = 1.0f / tanf(fov_deg * 0.5f * 3.14159265f / 180.0f);
+    float fx = target.x - eye.x, fy = target.y - eye.y, fz = target.z - eye.z;
+    float fl = sqrtf(fx*fx + fy*fy + fz*fz) + 1e-6f;
+    fx /= fl; fy /= fl; fz /= fl;
+
+    float upx = 0.0f, upy = 1.0f, upz = 0.0f;
+    float sx = fy*upz - fz*upy, sy = fz*upx - fx*upz, sz = fx*upy - fy*upx;
+    float sl = sqrtf(sx*sx + sy*sy + sz*sz) + 1e-6f;
+    sx /= sl; sy /= sl; sz /= sl;
+
+    float ux = sy*fz - sz*fy, uy = sz*fx - sx*fz, uz = sx*fy - sy*fx;
+
+    float v[16] = {
+         sx,  ux, -fx, 0.0f,
+         sy,  uy, -fy, 0.0f,
+         sz,  uz, -fz, 0.0f,
+        -(sx*eye.x + sy*eye.y + sz*eye.z),
+        -(ux*eye.x + uy*eye.y + uz*eye.z),
+         (fx*eye.x + fy*eye.y + fz*eye.z),
+         1.0f
+    };
+
+    float nf = 1.0f / (zn - zf);
+    float pmat[16] = {
+        f / aspect, 0.0f, 0.0f, 0.0f,
+        0.0f,          f, 0.0f, 0.0f,
+        0.0f,       0.0f, (zf + zn) * nf, -1.0f,
+        0.0f,       0.0f, 2.0f * zf * zn * nf, 0.0f
+    };
+
+    float m[16] = {0};
+    for (int c = 0; c < 4; c++) {
+        for (int r = 0; r < 4; r++) {
+            float sum = 0.0f;
+            for (int k = 0; k < 4; k++) sum += pmat[k*4 + r] * v[c*4 + k];
+            m[c*4 + r] = sum;
+        }
+    }
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++)
+            out_t->data[r][c] = m[c*4 + r];
+}
+
 int main(int argc, char *argv[]) {
     (void)argc; (void)argv;
 
