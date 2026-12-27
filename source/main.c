@@ -367,11 +367,12 @@ int main(int argc, char *argv[]) {
 
         tiny3d_Project3D();
 
+        MATRIX proj_hud = mat_persp_rm(55.0f, 16.0f / 9.0f, 0.5f, 220.0f);
+        MATRIX view_hud = mat_look_at(g_game.cam_pos, g_game.cam_target, (Vec3){ 0.0f, 1.0f, 0.0f });
+        MATRIX mvp_hud  = mat_mul_rm(&proj_hud, &view_hud);
         MATRIX mvp_t, id_t;
         build_tiny3d_mvp(g_game.cam_pos, g_game.cam_target, 55.0f, 16.0f / 9.0f, 0.5f, 220.0f, &mvp_t);
-        for (int i = 0; i < 4; i++)
-            for (int j = 0; j < 4; j++)
-                id_t.data[i][j] = (i == j) ? 1.0f : 0.0f;
+        id_t = MatrixIdentity();
         tiny3d_SetProjectionMatrix(&mvp_t);
         tiny3d_SetMatrixModelView(&id_t);
 
@@ -406,7 +407,7 @@ int main(int argc, char *argv[]) {
         tiny3d_Project2D();
         MATRIX id = MatrixIdentity();
         tiny3d_SetMatrixModelView(&id);
-        draw_hud(&g_game, &mvp);
+        draw_hud(&g_game, &mvp_hud);
 
         tiny3d_Flip();
     }
