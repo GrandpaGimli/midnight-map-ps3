@@ -377,8 +377,8 @@ int main(int argc, char *argv[]) {
                 view_t.data[i][j] = view.data[j][i];
             }
         }
-        tiny3d_SetProjectionMatrix(&proj_t);
-        tiny3d_SetMatrixModelView(&view_t);
+        tiny3d_SetProjectionMatrix(&proj);
+        tiny3d_SetMatrixModelView(&view);
 
         tiny3d_SetLightsOff();
         tiny3d_SetAmbientLight(0.85f, 0.85f, 0.90f);
