@@ -85,7 +85,7 @@ jobs:
         run: |
           make || (sed -n "50,65p" /ps3dev/base_rules; grep -E "CC|LD|LIB" /ps3dev/ppu_rules; exit 1)
           make pkg-prep
-          make pkg
+          bash pkg.sh
           ls -lh *.pkg
 
       - name: Upload PS3 PKG artifact
