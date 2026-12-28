@@ -54,11 +54,15 @@ static MATRIX camera_view(Vec3 eye, Vec3 at) {
 }
 
 static MATRIX camera_proj(void) {
+    const float near_z = 0.5f;
+    const float far_z  = 120.0f;
+    const float a = far_z / (far_z - near_z);
+    const float b = (-far_z * near_z) / (far_z - near_z);
     MATRIX p = {{
-        { FOCAL_PX, 0.0f,      0.0f,        0.0f },
-        { 0.0f,     -FOCAL_PX, 0.0f,        0.0f },
-        { 0.0f,     0.0f,      DEPTH_SCALE, 1.0f },
-        { 0.0f,     0.0f,      0.0f,        0.0f }
+        { FOCAL_PX, 0.0f,      0.0f, 0.0f },
+        { 0.0f,     -FOCAL_PX, 0.0f, 0.0f },
+        { 0.0f,     0.0f,      a,    1.0f },
+        { 0.0f,     0.0f,      b,    0.0f }
     }};
     return p;
 }
@@ -409,11 +413,11 @@ int main(int argc, char *argv[]) {
         }
         audio_update(&g_game);
 
-        u32 bg = 0xFF0A1F28;
-        if (g_game.current_region == REGION_CHIMING_STREAMS)     bg = 0xFF082224;
-        else if (g_game.current_region == REGION_CRYSTAL_FOREST) bg = 0xFF160E2A;
-        else if (g_game.current_region == REGION_TURTLE_COAST)   bg = 0xFF0D2B3B;
-        else if (g_game.current_region == REGION_FARMSTEAD)      bg = 0xFF1B1C14;
+        u32 bg = 0x0A1F28FF;
+        if (g_game.current_region == REGION_CHIMING_STREAMS)     bg = 0x082224FF;
+        else if (g_game.current_region == REGION_CRYSTAL_FOREST) bg = 0x160E2AFF;
+        else if (g_game.current_region == REGION_TURTLE_COAST)   bg = 0x0D2B3BFF;
+        else if (g_game.current_region == REGION_FARMSTEAD)      bg = 0x1B1C14FF;
 
         tiny3d_Clear(bg, TINY3D_CLEAR_ALL);
 
