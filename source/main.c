@@ -130,7 +130,7 @@ static int project_to_2d(Vec3 w, const MATRIX *view, float *sx, float *sy) {
     return 1;
 }
 
-static void draw_box_c(float cx, float cy, float cz, float wx, float wy, float wz,
+static __attribute__((unused)) void draw_box_c(float cx, float cy, float cz, float wx, float wy, float wz,
                        float r, float g, float b, float a) {
     float x0 = cx - wx * 0.5f, x1 = cx + wx * 0.5f;
     float y0 = cy - wy * 0.5f, y1 = cy + wy * 0.5f;
@@ -163,7 +163,7 @@ static void draw_ring_3d(float x, float y, float z, float r_in, float r_out,
     tiny3d_End();
 }
 
-static void draw_player(const Player *p, float t) {
+static __attribute__((unused)) void draw_player(const Player *p, float t) {
     if (!p->active && !p->is_ai) return;
 
     float bob = sinf(p->anim_phase) * 0.08f;
@@ -212,7 +212,7 @@ static void draw_player(const Player *p, float t) {
     }
 }
 
-static void draw_critter(const Critter *c) {
+static __attribute__((unused)) void draw_critter(const Critter *c) {
     if (!c->active) return;
     float hop = fabsf(sinf(c->hop_phase)) * 0.22f;
     float r = c->hit_flash > 0 ? 1.0f : 0.74f;
@@ -297,7 +297,7 @@ static void draw_hud(const GameState *gs, const MATRIX *mvp) {
     }
 }
 
-static void poll_pads(PadSample out[MAX_PLAYERS]) {
+static __attribute__((unused)) void poll_pads(PadSample out[MAX_PLAYERS]) {
     padInfo padinfo;
     padData paddata;
     memset(out, 0, sizeof(PadSample) * MAX_PLAYERS);
@@ -333,6 +333,8 @@ static void poll_pads(PadSample out[MAX_PLAYERS]) {
         ps->right    = paddata.BTN_RIGHT;
     }
 }
+#include "midnight_party_fx.h"
+
 
 int main(int argc, char *argv[]) {
     (void)argc; (void)argv;
@@ -349,7 +351,7 @@ int main(int argc, char *argv[]) {
 
     while (g_running) {
         sysUtilCheckCallback();
-        poll_pads(pads);
+        mpfx_poll_pads(pads);
         game_update(&g_game, pads, fixed_dt);
 
         tiny3d_Clear(0xFF0A1F28, TINY3D_CLEAR_ALL);
@@ -372,30 +374,11 @@ int main(int argc, char *argv[]) {
         tiny3d_SetLightsOff();
         tiny3d_SetAmbientLight(0.85f, 0.85f, 0.90f);
 
+        mpfx_set_lights(&g_game);
         world_draw(&g_game);
-
-        for (int i = 0; i < MAX_MUSHROOM_PADS; i++) {
-            if (!g_game.pads[i].active) continue;
-            float s = 1.0f + 0.08f * sinf(g_game.pads[i].pulse);
-            draw_box_c(g_game.pads[i].pos.x, g_game.pads[i].pos.y + 0.25f, g_game.pads[i].pos.z,
-                       1.2f * s, 0.35f, 1.2f * s, 0.28f, 0.96f, 0.48f, 1.0f);
-        }
-
-        for (int i = 0; i < MAX_PLAYERS; i++) draw_player(&g_game.players[i], g_game.time);
-        for (int i = 0; i < MAX_CRITTERS; i++) draw_critter(&g_game.critters[i]);
-
-        for (int i = 0; i < MAX_BOLTS; i++) {
-            if (!g_game.bolts[i].active) continue;
-            draw_box_c(g_game.bolts[i].pos.x, g_game.bolts[i].pos.y, g_game.bolts[i].pos.z,
-                       0.32f, 0.32f, 0.32f, 1.0f, 0.90f, 0.25f, 1.0f);
-        }
-
-        for (int i = 0; i < MAX_PARTICLES; i++) {
-            const Particle *pt = &g_game.particles[i];
-            if (!pt->active) continue;
-            draw_box_c(pt->pos.x, pt->pos.y, pt->pos.z, pt->size, pt->size, pt->size,
-                       pt->r, pt->g, pt->b, pt->a);
-        }
+        mpfx_draw_environment(&g_game);
+        mpfx_draw_scene_actors(&g_game);
+        mpfx_draw_rem_companion(&g_game);
 
         tiny3d_Project2D();
         MATRIX id = MatrixIdentity();
