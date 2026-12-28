@@ -11,7 +11,7 @@
 /* Quick appearance & arena toggles */
 #define SWAP_BOYS_LOOKS      1     /* Set to 1 to swap Walker & Robert PJ outfits */
 #define ROBERT_YELLOW_HOODIE 0     /* Set to 1 for the bright yellow zip-up hoodie */
-#define MPFX_ARENA_R         14.0f /* Adjust if world.c uses a wider/smaller pool */
+#define MPFX_ARENA_R         31.5f /* Adjust if world.c uses a wider/smaller pool */
 
 static float mpfx_clamp01(float v) {
     return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
@@ -574,6 +574,7 @@ static void mpfx_draw_critter(const Critter *c, Vec3 cam_pos) {
 
 /* Tier 1 Moss Pool perimeter: curved mossy banks, glowing crystals, waterfall & fireflies */
 static void mpfx_draw_environment(const GameState *gs) {
+    if (gs->current_region != REGION_MOSS_POOL) return;
     Vec3 cam_pos = gs->cam_pos;
     float t = gs->time;
 

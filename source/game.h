@@ -3,16 +3,34 @@
 
 #include <ppu-types.h>
 
-#define MAX_PLAYERS      4
-#define MAX_CRITTERS     8
-#define MAX_PARTICLES    96
-#define MAX_POPUPS       24
-#define MAX_BOLTS        12
-#define MAX_MUSHROOM_PADS         4
-#define MAX_STORY_LINES  24
-#define MAX_STORY_TEXT   160
+#define MAX_PLAYERS        4
+#define MAX_CRITTERS       16
+#define MAX_PARTICLES      128
+#define MAX_POPUPS         32
+#define MAX_BOLTS          12
+#define MAX_MUSHROOM_PADS  8
+#define MAX_STORY_LINES    24
+#define MAX_STORY_TEXT     160
 
-#define STORY_PATH_HDD   "/dev_hdd0/game/MMAP00001/USRDIR/story/ch01_moss_pool.txt"
+#define NUM_REGIONS        5
+#define WORLD_HALF_SIZE    30.0f
+
+#define STORY_PATH_HDD     "/dev_hdd0/game/MMAP00001/USRDIR/story/ch01_moss_pool.txt"
+
+/* SFX event bitmask (emitted by game.c, consumed by audio.c) */
+#define SFX_JUMP      (1u << 0)
+#define SFX_ATTACK    (1u << 1)
+#define SFX_HIT       (1u << 2)
+#define SFX_DEFEAT    (1u << 3)
+#define SFX_SHARD     (1u << 4)
+#define SFX_HURT      (1u << 5)
+#define SFX_BOUNCE    (1u << 6)
+#define SFX_SWITCH    (1u << 7)
+#define SFX_PORTAL    (1u << 8)
+#define SFX_UI_MOVE   (1u << 9)
+#define SFX_UI_OK     (1u << 10)
+#define SFX_PAUSE     (1u << 11)
+#define SFX_HEAL      (1u << 12)
 
 typedef struct {
     float x, y, z;
@@ -24,6 +42,14 @@ typedef enum {
     CHAR_BUTTERCUP = 2,
     CHAR_BRAMBLE = 3
 } CharacterId;
+
+typedef enum {
+    REGION_MOSS_POOL = 0,
+    REGION_CHIMING_STREAMS = 1,
+    REGION_CRYSTAL_FOREST = 2,
+    REGION_TURTLE_COAST = 3,
+    REGION_FARMSTEAD = 4
+} RegionId;
 
 typedef struct {
     int active;
@@ -43,6 +69,7 @@ typedef struct {
     float special_cooldown;
     float speed_buff;
     float invuln_timer;
+    float hurt_cooldown;
     float select_hold;
     float anim_phase;
     float ring_r, ring_g, ring_b;
@@ -125,6 +152,15 @@ typedef struct {
 
     int map_open;
     int selected_region;
+    int current_region;
+    float portal_cooldown;
+    float region_banner_timer;
+    char portal_prompt[48];
+
+    int paused;
+    int pause_idx;
+    int sound_muted;
+    u32 sfx_flags;
 
     Player players[MAX_PLAYERS];
     Critter critters[MAX_CRITTERS];
@@ -141,6 +177,8 @@ typedef struct {
     u32 prev_select[MAX_PLAYERS];
     u32 prev_l1[MAX_PLAYERS];
     u32 prev_r1[MAX_PLAYERS];
+    u32 prev_up[MAX_PLAYERS];
+    u32 prev_down[MAX_PLAYERS];
     u32 prev_left[MAX_PLAYERS];
     u32 prev_right[MAX_PLAYERS];
 } GameState;
@@ -156,16 +194,24 @@ typedef struct {
 
 void story_load(GameState *gs);
 
-float world_ground_height(float x, float z, int *on_water, int *on_stairs);
-int   world_is_walkable(float x, float z, float y);
-void  world_resolve_bounds(Vec3 *pos, int *fell_in_pond);
-void  world_get_switch_pos(Vec3 *out);
-void  world_get_door_pos(Vec3 *out);
-void  world_draw(const GameState *gs);
+void        world_set_region(int region);
+const char *world_region_name(int region);
+void        world_get_region_spawn(int region, Vec3 *out);
+int         world_check_portal(Vec3 pos, int *dest_region, Vec3 *dest_spawn,
+                               char *prompt_out, int prompt_sz);
+float       world_ground_height(float x, float z, int *on_water, int *on_stairs);
+int         world_is_walkable(float x, float z, float y);
+void        world_resolve_bounds(Vec3 *pos, int *fell_in_pond);
+void        world_get_switch_pos(Vec3 *out);
+void        world_get_door_pos(Vec3 *out);
+void        world_draw(const GameState *gs);
 
 void game_init(GameState *gs);
+void game_travel_to(GameState *gs, int region, const Vec3 *opt_spawn);
 void game_update(GameState *gs, const PadSample pads[MAX_PLAYERS], float dt);
-void game_spawn_particle(GameState *gs, Vec3 pos, Vec3 vel, float r, float g, float b, float size, float life);
-void game_spawn_popup(GameState *gs, Vec3 pos, int value, int is_shard, float r, float g, float b);
+void game_spawn_particle(GameState *gs, Vec3 pos, Vec3 vel,
+                         float r, float g, float b, float size, float life);
+void game_spawn_popup(GameState *gs, Vec3 pos, int value, int is_shard,
+                      float r, float g, float b);
 
 #endif

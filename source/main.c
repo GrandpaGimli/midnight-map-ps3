@@ -14,6 +14,10 @@
 #define M_PI 3.14159265358979323846f
 #endif
 
+void audio_init(void);
+void audio_update(GameState *gs);
+void audio_shutdown(void);
+
 static volatile int g_running = 1;
 static GameState g_game;
 
@@ -27,14 +31,14 @@ static void sys_event_cb(u64 status, u64 param, void *userdata) {
  * Tiny3D 3D space: after the divide by w, x/y are PIXELS on a 1920x1080 canvas
  * (0,0 = centre), not -1..1. Vectors are rows: v * ModelView * Projection.
  */
-#define FOCAL_PX    1300.0f   /* bigger = zoom in */
-#define DEPTH_SCALE 256.0f    /* depth buffer covers 0..256 world units */
+#define FOCAL_PX    1300.0f
+#define DEPTH_SCALE 256.0f
 
 static MATRIX camera_view(Vec3 eye, Vec3 at) {
     float fx = at.x - eye.x, fy = at.y - eye.y, fz = at.z - eye.z;
     float fl = sqrtf(fx*fx + fy*fy + fz*fz) + 1e-6f;
     fx /= fl; fy /= fl; fz /= fl;
-    float sx = -fz, sz = fx;                       /* right = forward x up */
+    float sx = -fz, sz = fx;
     float sl = sqrtf(sx*sx + sz*sz) + 1e-6f;
     sx /= sl; sz /= sl;
     float ux = -sz*fy, uy = sz*fx - sx*fz, uz = sx*fy;
@@ -118,7 +122,6 @@ static void draw_text_wrapped(float x, float y, float scale, int max_chars,
     }
 }
 
-/* World point -> 848x512 HUD coordinates (tuned for 720p output) */
 static int project_to_2d(Vec3 w, const MATRIX *view, float *sx, float *sy) {
     const float (*m)[4] = view->data;
     float x = w.x*m[0][0] + w.y*m[1][0] + w.z*m[2][0] + m[3][0];
@@ -153,8 +156,8 @@ static void draw_ring_3d(float x, float y, float z, float r_in, float r_out,
     int segs = 16;
     tiny3d_SetPolygon(TINY3D_QUADS);
     for (int i = 0; i < segs; i++) {
-        float a0 = (float)i / segs * 2.0f * M_PI;
-        float a1 = (float)(i + 1) / segs * 2.0f * M_PI;
+        float a0 = (float)i / segs * 2.0f * (float)M_PI;
+        float a1 = (float)(i + 1) / segs * 2.0f * (float)M_PI;
         vp(x + cosf(a0) * r_in,  y, z + sinf(a0) * r_in,  r, g, b, a);
         vp(x + cosf(a0) * r_out, y, z + sinf(a0) * r_out, r, g, b, a);
         vp(x + cosf(a1) * r_out, y, z + sinf(a1) * r_out, r, g, b, a);
@@ -164,88 +167,94 @@ static void draw_ring_3d(float x, float y, float z, float r_in, float r_out,
 }
 
 static __attribute__((unused)) void draw_player(const Player *p, float t) {
-    if (!p->active && !p->is_ai) return;
-
-    float bob = sinf(p->anim_phase) * 0.08f;
-    float pulse = 0.85f + 0.15f * sinf(t * 5.0f + p->id);
-    draw_ring_3d(p->pos.x, p->pos.y + 0.05f, p->pos.z, 0.50f, 0.72f * pulse,
-                 p->ring_r, p->ring_g, p->ring_b, 0.90f);
-    draw_ring_3d(p->pos.x, p->pos.y + 0.06f, p->pos.z, 0.0f, 0.48f,
-                 p->ring_r, p->ring_g, p->ring_b, 0.25f);
-
-    if (p->revive_state) {
-        draw_box_c(p->pos.x, p->pos.y + 0.85f, p->pos.z, 1.05f, 1.05f, 1.05f,
-                   p->ring_r, p->ring_g, p->ring_b, 0.42f);
-        return;
-    }
-
-    float px = p->pos.x, py = p->pos.y + bob, pz = p->pos.z;
-    float fx = sinf(p->yaw), fz = cosf(p->yaw);
-
-    if (p->id == CHAR_WALKER) {
-        draw_box_c(px, py + 0.48f, pz, 0.58f, 0.68f, 0.44f, 0.16f, 0.54f, 0.82f, 1.0f);
-        draw_box_c(px, py + 1.05f, pz, 0.52f, 0.50f, 0.50f, 0.96f, 0.80f, 0.66f, 1.0f);
-        draw_box_c(px, py + 1.32f, pz, 0.82f, 0.10f, 0.72f, 0.54f, 0.34f, 0.16f, 1.0f);
-        draw_box_c(px, py + 1.48f, pz, 0.46f, 0.24f, 0.44f, 0.54f, 0.34f, 0.16f, 1.0f);
-        if (p->attack_timer > 0.0f) {
-            draw_ring_3d(px + fx * 1.15f, py + 0.65f, pz + fz * 1.15f, 0.85f, 1.05f, 0.98f, 0.86f, 0.28f, 0.95f);
-        }
-    } else if (p->id == CHAR_ROBERT) {
-        draw_box_c(px, py + 0.48f, pz, 0.56f, 0.68f, 0.44f, 0.24f, 0.72f, 0.44f, 1.0f);
-        draw_box_c(px, py + 1.04f, pz, 0.52f, 0.50f, 0.50f, 0.96f, 0.82f, 0.68f, 1.0f);
-        draw_box_c(px, py + 1.32f, pz, 0.56f, 0.18f, 0.56f, 0.34f, 0.22f, 0.12f, 1.0f);
-        draw_box_c(px + fx * 0.48f, py + 0.78f, pz + fz * 0.48f, 0.22f, 0.30f, 0.22f, 1.0f, 0.88f, 0.28f, 1.0f);
-    } else if (p->id == CHAR_BUTTERCUP) {
-        draw_box_c(px, py + 0.34f, pz, 0.42f, 0.38f, 0.76f, 0.10f, 0.11f, 0.14f, 1.0f);
-        draw_box_c(px + fx * 0.38f, py + 0.62f, pz + fz * 0.38f, 0.38f, 0.34f, 0.40f, 0.12f, 0.13f, 0.16f, 1.0f);
-        draw_box_c(px + fx * 0.54f, py + 0.56f, pz + fz * 0.54f, 0.20f, 0.16f, 0.22f, 0.15f, 0.15f, 0.18f, 1.0f);
-        float wag = sinf(t * 14.0f) * 0.16f;
-        draw_box_c(px - fx * 0.44f + wag, py + 0.50f, pz - fz * 0.44f, 0.10f, 0.30f, 0.10f, 0.12f, 0.13f, 0.16f, 1.0f);
-    } else {
-        /* Bramble: compact, smaller than Buttercup */
-        draw_box_c(px, py + 0.26f, pz, 0.34f, 0.38f, 0.28f, 0.22f, 0.52f, 0.28f, 1.0f);
-        draw_box_c(px, py + 0.52f, pz, 0.26f, 0.20f, 0.24f, 0.26f, 0.62f, 0.30f, 1.0f);
-        draw_box_c(px - 0.10f, py + 0.67f, pz, 0.06f, 0.12f, 0.06f, 0.95f, 0.55f, 0.75f, 1.0f);
-        draw_box_c(px + 0.10f, py + 0.67f, pz, 0.06f, 0.12f, 0.06f, 0.98f, 0.82f, 0.30f, 1.0f);
-        draw_box_c(px + fx * 0.13f - fz * 0.06f, py + 0.54f, pz + fz * 0.13f + fx * 0.06f, 0.05f, 0.05f, 0.04f, 0.55f, 1.0f, 0.72f, 1.0f);
-        draw_box_c(px + fx * 0.13f + fz * 0.06f, py + 0.54f, pz + fz * 0.13f - fx * 0.06f, 0.05f, 0.05f, 0.04f, 0.55f, 1.0f, 0.72f, 1.0f);
-    }
+    (void)p; (void)t;
 }
 
 static __attribute__((unused)) void draw_critter(const Critter *c) {
-    if (!c->active) return;
-    float hop = fabsf(sinf(c->hop_phase)) * 0.22f;
-    float r = c->hit_flash > 0 ? 1.0f : 0.74f;
-    float g = c->hit_flash > 0 ? 0.92f : 0.18f;
-    float b = c->hit_flash > 0 ? 0.72f : 0.18f;
-    draw_ring_3d(c->pos.x, c->pos.y + 0.04f, c->pos.z, 0.0f, 0.42f, 0.08f, 0.06f, 0.08f, 0.45f);
-    draw_box_c(c->pos.x, c->pos.y + 0.38f + hop, c->pos.z, 0.58f, 0.52f, 0.58f, r, g, b, 1.0f);
-    draw_box_c(c->pos.x, c->pos.y + 0.74f + hop, c->pos.z, 0.28f, 0.22f, 0.28f, 0.95f, 0.55f, 0.15f, 1.0f);
+    (void)c;
 }
 
 static void draw_hud(const GameState *gs, const MATRIX *mvp) {
     const char *names[4] = { "P1 WALKER", "P2 ROBERT", "P3 BUTTERCUP", "P4 BRAMBLE" };
-    char buf[96];
+    char buf[128];
 
+    /* 1. Player Cards with Visual HP Bars */
     for (int i = 0; i < MAX_PLAYERS; i++) {
         const Player *p = &gs->players[i];
         float bx = 18.0f + i * 206.0f;
-        draw_rect2d(bx, 12.0f, 196.0f, 44.0f, 0.05f, 0.12f, 0.16f, 0.78f);
-        draw_rect2d(bx, 12.0f, 6.0f, 44.0f, p->ring_r, p->ring_g, p->ring_b, 0.95f);
+        draw_rect2d(bx, 10.0f, 196.0f, 48.0f, 0.04f, 0.11f, 0.16f, 0.80f);
+        draw_rect2d(bx, 10.0f, 6.0f, 48.0f, p->ring_r, p->ring_g, p->ring_b, 0.96f);
 
         if (p->active) {
-            draw_text2d(bx + 12.0f, 18.0f, 1.6f, 0.95f, 0.98f, 0.95f, 1.0f, names[i]);
-            snprintf(buf, sizeof(buf), "HP %d/%d  %d", p->hp, p->max_hp, p->shards);
-            draw_text2d(bx + 12.0f, 36.0f, 1.5f, p->ring_r, p->ring_g, p->ring_b, 1.0f, buf);
+            float frac = (p->max_hp > 0) ? (float)p->hp / (float)p->max_hp : 0.0f;
+            if (frac < 0.0f) frac = 0.0f;
+            if (frac > 1.0f) frac = 1.0f;
+
+            draw_text2d(bx + 12.0f, 15.0f, 1.40f, 0.96f, 0.98f, 0.96f, 1.0f, names[i]);
+            snprintf(buf, sizeof(buf), "%d", p->shards);
+            draw_text2d(bx + 160.0f, 16.0f, 1.25f, 1.0f, 0.88f, 0.32f, 1.0f, buf);
+
+            float br = (frac > 0.50f) ? 0.24f : (frac > 0.25f ? 0.98f : 0.96f);
+            float bg = (frac > 0.50f) ? 0.92f : (frac > 0.25f ? 0.78f : 0.26f);
+            float bb = (frac > 0.50f) ? 0.50f : (frac > 0.25f ? 0.22f : 0.24f);
+
+            draw_rect2d(bx + 12.0f, 34.0f, 108.0f, 10.0f, 0.12f, 0.16f, 0.20f, 0.95f);
+            draw_rect2d(bx + 13.0f, 35.0f, 106.0f * frac, 8.0f, br, bg, bb, 0.98f);
+            snprintf(buf, sizeof(buf), "%d/%d", p->hp, p->max_hp);
+            draw_text2d(bx + 128.0f, 34.0f, 1.25f, 0.92f, 0.96f, 0.94f, 1.0f, buf);
         } else if (p->is_ai) {
-            draw_text2d(bx + 12.0f, 18.0f, 1.5f, 0.85f, 0.92f, 0.88f, 0.95f, names[i]);
-            draw_text2d(bx + 12.0f, 36.0f, 1.3f, 0.65f, 0.95f, 0.75f, 0.95f, "AI / PRESS START");
+            draw_text2d(bx + 12.0f, 16.0f, 1.35f, 0.86f, 0.92f, 0.90f, 0.95f, names[i]);
+            draw_text2d(bx + 12.0f, 36.0f, 1.15f, 0.65f, 0.95f, 0.75f, 0.95f, "AI / PRESS START");
         } else {
-            draw_text2d(bx + 12.0f, 20.0f, 1.4f, 0.65f, 0.75f, 0.78f, 0.85f, names[i]);
-            draw_text2d(bx + 12.0f, 37.0f, 1.3f, 1.0f, 0.86f, 0.36f, 0.95f, "PRESS START");
+            draw_text2d(bx + 12.0f, 18.0f, 1.30f, 0.65f, 0.75f, 0.78f, 0.85f, names[i]);
+            draw_text2d(bx + 12.0f, 36.0f, 1.15f, 1.0f, 0.86f, 0.36f, 0.95f, "PRESS START");
         }
     }
 
+    /* 2. Region Entry Banner */
+    if (gs->region_banner_timer > 0.0f && !gs->paused && !gs->map_open) {
+        const char *rname = world_region_name(gs->current_region);
+        float a = gs->region_banner_timer < 0.8f ? (gs->region_banner_timer / 0.8f) : 1.0f;
+        float tw = (float)strlen(rname) * 6.0f * 1.65f;
+        draw_rect2d(234.0f, 66.0f, 380.0f, 28.0f, 0.04f, 0.12f, 0.18f, 0.84f * a);
+        draw_rect2d(234.0f, 66.0f, 380.0f, 3.0f, 0.34f, 0.96f, 0.84f, 0.96f * a);
+        draw_text2d(424.0f - tw * 0.5f, 75.0f, 1.65f, 1.0f, 0.94f, 0.68f, a, rname);
+    }
+
+    /* 3. Compact Top-Right Mini-Radar (60x60 world + 4 portal pips) */
+    {
+        float rx = 740.0f, ry = 66.0f, rw = 90.0f, rh = 90.0f;
+        float cx = rx + rw * 0.5f, cy = ry + rh * 0.5f;
+        float scale = 39.0f / WORLD_HALF_SIZE;
+        draw_rect2d(rx, ry, rw, rh, 0.03f, 0.10f, 0.14f, 0.78f);
+        draw_rect2d(rx, ry, rw, 2.0f, 0.32f, 0.90f, 0.82f, 0.90f);
+        draw_rect2d(rx, ry + rh - 2.0f, rw, 2.0f, 0.32f, 0.90f, 0.82f, 0.90f);
+        /* 4 edge portal pips */
+        draw_rect2d(cx - 4.0f, ry + 3.0f, 8.0f, 4.0f, 0.30f, 0.98f, 0.80f, 0.95f);
+        draw_rect2d(cx - 4.0f, ry + rh - 7.0f, 8.0f, 4.0f, 0.30f, 0.98f, 0.80f, 0.95f);
+        draw_rect2d(rx + 3.0f, cy - 4.0f, 4.0f, 8.0f, 0.30f, 0.98f, 0.80f, 0.95f);
+        draw_rect2d(rx + rw - 7.0f, cy - 4.0f, 4.0f, 8.0f, 0.30f, 0.98f, 0.80f, 0.95f);
+
+        for (int i = 0; i < MAX_CRITTERS; i++) {
+            const Critter *c = &gs->critters[i];
+            if (!c->active) continue;
+            draw_rect2d(cx + c->pos.x * scale - 1.5f, cy + c->pos.z * scale - 1.5f,
+                        3.0f, 3.0f, 0.96f, 0.32f, 0.24f, 0.88f);
+        }
+        for (int i = 0; i < MAX_PLAYERS; i++) {
+            const Player *p = &gs->players[i];
+            if (!p->active && !p->is_ai) continue;
+            float sz = p->active ? 5.0f : 3.5f;
+            draw_rect2d(cx + p->pos.x * scale - sz * 0.5f, cy + p->pos.z * scale - sz * 0.5f,
+                        sz, sz, p->ring_r, p->ring_g, p->ring_b, 1.0f);
+        }
+        if (gs->sound_muted) {
+            draw_rect2d(rx, ry + rh + 4.0f, rw, 16.0f, 0.38f, 0.12f, 0.12f, 0.86f);
+            draw_text2d(rx + 18.0f, ry + rh + 8.0f, 1.25f, 1.0f, 0.80f, 0.72f, 1.0f, "MUTED");
+        }
+    }
+
+    /* 4. Floating Combat / Shard Popups */
     for (int i = 0; i < MAX_POPUPS; i++) {
         const FloatPopup *fp = &gs->popups[i];
         if (!fp->active) continue;
@@ -263,37 +272,78 @@ static void draw_hud(const GameState *gs, const MATRIX *mvp) {
         }
     }
 
-    draw_rect2d(18.0f, 474.0f, 812.0f, 26.0f, 0.04f, 0.11f, 0.15f, 0.72f);
-    snprintf(buf, sizeof(buf), "X:JUMP  SQ:ATTACK  O:SPECIAL  TRI:TALK BRAMBLE  L1/R1:MAP   SHARDS:%d", gs->total_shards);
-    draw_text2d(30.0f, 482.0f, 1.45f, 0.90f, 0.96f, 0.92f, 0.95f, buf);
+    /* 5. Portal Proximity Prompt */
+    if (gs->portal_prompt[0] && !gs->paused && !gs->map_open && !gs->dialogue_open) {
+        float pw = (float)strlen(gs->portal_prompt) * 6.0f * 1.55f;
+        draw_rect2d(244.0f, 436.0f, 360.0f, 28.0f, 0.05f, 0.20f, 0.22f, 0.88f);
+        draw_rect2d(244.0f, 436.0f, 360.0f, 3.0f, 0.30f, 0.98f, 0.82f, 1.0f);
+        draw_text2d(424.0f - pw * 0.5f, 446.0f, 1.55f, 0.92f, 1.0f, 0.86f, 1.0f, gs->portal_prompt);
+    }
 
+    /* 6. Bottom Controls Bar */
+    draw_rect2d(18.0f, 474.0f, 812.0f, 26.0f, 0.04f, 0.11f, 0.15f, 0.78f);
+    snprintf(buf, sizeof(buf), "X:JUMP  SQ:ATK  O:SPC  TRI:TALK  L1/R1:MAP  START:PAUSE  SHARDS:%d", gs->total_shards);
+    draw_text2d(48.0f, 482.0f, 1.45f, 0.90f, 0.96f, 0.92f, 0.96f, buf);
+
+    /* 7. Story Dialogue Box */
     if (gs->dialogue_open && gs->story_count > 0) {
         const StoryLine *ln = &gs->story_lines[gs->dialogue_idx];
-        draw_rect2d(48.0f, 344.0f, 752.0f, 120.0f, 0.05f, 0.14f, 0.18f, 0.92f);
+        draw_rect2d(48.0f, 344.0f, 752.0f, 120.0f, 0.05f, 0.14f, 0.18f, 0.94f);
         draw_rect2d(48.0f, 344.0f, 752.0f, 4.0f, 0.98f, 0.82f, 0.28f, 1.0f);
         draw_text2d(70.0f, 358.0f, 2.0f, 1.0f, 0.86f, 0.34f, 1.0f, ln->speaker);
         draw_text_wrapped(70.0f, 384.0f, 1.75f, 62, 0.94f, 0.98f, 0.96f, 1.0f, ln->text);
-        draw_text2d(648.0f, 444.0f, 1.35f, 0.60f, 0.96f, 0.82f, 0.95f, "PRESS X NEXT");
+        draw_text2d(620.0f, 444.0f, 1.35f, 0.60f, 0.96f, 0.82f, 0.95f, "X: NEXT  O: CLOSE");
     }
 
+    /* 8. Working World Map Fast-Travel Overlay */
     if (gs->map_open) {
-        const char *regions[5] = {
-            "1. WHISPERING MOSS POOL (ACTIVE)",
-            "2. CHIMING STREAMS (MILESTONE 3)",
-            "3. CRYSTAL FLOWER FOREST (MILESTONE 3)",
-            "4. SEA TURTLE COAST (MILESTONE 3)",
-            "5. FRONTIER FARMSTEAD (BOOK 2)"
-        };
-        draw_rect2d(104.0f, 92.0f, 640.0f, 316.0f, 0.04f, 0.12f, 0.18f, 0.94f);
-        draw_rect2d(104.0f, 92.0f, 640.0f, 5.0f, 0.36f, 0.96f, 0.82f, 1.0f);
-        draw_text2d(272.0f, 114.0f, 2.4f, 1.0f, 0.86f, 0.34f, 1.0f, "THE MIDNIGHT MAP");
-        for (int r = 0; r < 5; r++) {
-            float ry = 166.0f + r * 36.0f;
+        draw_rect2d(0.0f, 0.0f, 848.0f, 512.0f, 0.02f, 0.06f, 0.10f, 0.45f);
+        draw_rect2d(104.0f, 84.0f, 640.0f, 336.0f, 0.04f, 0.12f, 0.18f, 0.95f);
+        draw_rect2d(104.0f, 84.0f, 640.0f, 5.0f, 0.36f, 0.96f, 0.82f, 1.0f);
+        draw_text2d(272.0f, 104.0f, 2.4f, 1.0f, 0.86f, 0.34f, 1.0f, "THE MIDNIGHT MAP");
+        for (int r = 0; r < NUM_REGIONS; r++) {
+            float ry = 156.0f + r * 38.0f;
             int sel = (r == gs->selected_region);
-            if (sel) draw_rect2d(140.0f, ry - 6.0f, 568.0f, 28.0f, 0.14f, 0.42f, 0.38f, 0.85f);
-            draw_text2d(158.0f, ry, 1.85f, sel ? 1.0f : 0.72f, sel ? 0.95f : 0.86f, sel ? 0.48f : 0.82f, 1.0f, regions[r]);
+            int cur = (r == gs->current_region);
+            snprintf(buf, sizeof(buf), "%d. %s%s", r + 1, world_region_name(r), cur ? " (HERE)" : "");
+            if (sel) draw_rect2d(140.0f, ry - 7.0f, 568.0f, 30.0f, 0.14f, 0.44f, 0.38f, 0.90f);
+            draw_text2d(158.0f, ry, 1.75f,
+                        sel ? 1.0f : (cur ? 0.56f : 0.78f),
+                        sel ? 0.95f : (cur ? 0.98f : 0.88f),
+                        sel ? 0.46f : (cur ? 0.82f : 0.86f), 1.0f, buf);
         }
-        draw_text2d(260.0f, 372.0f, 1.45f, 0.70f, 0.92f, 0.88f, 1.0f, "LEFT/RIGHT: SELECT   X/L1: CLOSE");
+        draw_text2d(216.0f, 354.0f, 1.35f, 0.68f, 0.90f, 0.86f, 0.92f, "OR WALK THROUGH ANY GLOWING PORTAL");
+        draw_text2d(194.0f, 384.0f, 1.45f, 0.96f, 0.92f, 0.66f, 1.0f, "UP/DN: SELECT   X: TRAVEL   O/L1: CLOSE");
+    }
+
+    /* 9. Working Pause Menu Overlay */
+    if (gs->paused) {
+        const char *opts[4] = {
+            "RESUME",
+            "WORLD MAP",
+            gs->sound_muted ? "SOUND: MUTED" : "SOUND: ON",
+            "HEAL & RESPAWN"
+        };
+        const char *rname = world_region_name(gs->current_region);
+        float rw = (float)strlen(rname) * 6.0f * 1.30f;
+
+        draw_rect2d(0.0f, 0.0f, 848.0f, 512.0f, 0.02f, 0.06f, 0.09f, 0.58f);
+        draw_rect2d(244.0f, 104.0f, 360.0f, 290.0f, 0.04f, 0.12f, 0.18f, 0.95f);
+        draw_rect2d(244.0f, 104.0f, 360.0f, 5.0f, 1.0f, 0.84f, 0.30f, 1.0f);
+        draw_text2d(360.0f, 126.0f, 2.6f, 1.0f, 0.88f, 0.36f, 1.0f, "PAUSED");
+        draw_text2d(424.0f - rw * 0.5f, 162.0f, 1.30f, 0.62f, 0.94f, 0.84f, 0.96f, rname);
+
+        for (int i = 0; i < 4; i++) {
+            float oy = 198.0f + i * 38.0f;
+            int sel = (i == gs->pause_idx);
+            if (sel) draw_rect2d(280.0f, oy - 7.0f, 288.0f, 30.0f, 0.14f, 0.44f, 0.38f, 0.92f);
+            float ow = (float)strlen(opts[i]) * 6.0f * 1.80f;
+            draw_text2d(424.0f - ow * 0.5f, oy, 1.80f,
+                        sel ? 1.0f : 0.80f,
+                        sel ? 0.96f : 0.88f,
+                        sel ? 0.50f : 0.86f, 1.0f, opts[i]);
+        }
+        draw_text2d(262.0f, 368.0f, 1.30f, 0.72f, 0.92f, 0.88f, 1.0f, "UP/DN: MOVE  X: OK  START: RESUME");
     }
 }
 
@@ -333,8 +383,8 @@ static __attribute__((unused)) void poll_pads(PadSample out[MAX_PLAYERS]) {
         ps->right    = paddata.BTN_RIGHT;
     }
 }
-#include "midnight_party_fx.h"
 
+#include "midnight_party_fx.h"
 
 int main(int argc, char *argv[]) {
     (void)argc; (void)argv;
@@ -342,6 +392,7 @@ int main(int argc, char *argv[]) {
     sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0, sys_event_cb, NULL);
     tiny3d_Init(4 * 1024 * 1024);
     ioPadInit(7);
+    audio_init();
 
     srand(20261227);
     game_init(&g_game);
@@ -353,8 +404,15 @@ int main(int argc, char *argv[]) {
         sysUtilCheckCallback();
         mpfx_poll_pads(pads);
         game_update(&g_game, pads, fixed_dt);
+        audio_update(&g_game);
 
-        tiny3d_Clear(0xFF0A1F28, TINY3D_CLEAR_ALL);
+        u32 bg = 0xFF0A1F28;
+        if (g_game.current_region == REGION_CHIMING_STREAMS)     bg = 0xFF082224;
+        else if (g_game.current_region == REGION_CRYSTAL_FOREST) bg = 0xFF160E2A;
+        else if (g_game.current_region == REGION_TURTLE_COAST)   bg = 0xFF0D2B3B;
+        else if (g_game.current_region == REGION_FARMSTEAD)      bg = 0xFF1B1C14;
+
+        tiny3d_Clear(bg, TINY3D_CLEAR_ALL);
 
         tiny3d_AlphaTest(1, 0x0, TINY3D_ALPHA_FUNC_GEQUAL);
         tiny3d_BlendFunc(
@@ -388,6 +446,7 @@ int main(int argc, char *argv[]) {
         tiny3d_Flip();
     }
 
+    audio_shutdown();
     ioPadEnd();
     return 0;
 }
