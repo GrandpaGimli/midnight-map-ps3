@@ -385,6 +385,7 @@ static __attribute__((unused)) void poll_pads(PadSample out[MAX_PLAYERS]) {
 }
 
 #include "midnight_party_fx.h"
+#include "story_quest.h"
 
 int main(int argc, char *argv[]) {
     (void)argc; (void)argv;
@@ -403,7 +404,9 @@ int main(int argc, char *argv[]) {
     while (g_running) {
         sysUtilCheckCallback();
         mpfx_poll_pads(pads);
-        game_update(&g_game, pads, fixed_dt);
+        if (!storyq_update(&g_game, pads, fixed_dt)) {
+            game_update(&g_game, pads, fixed_dt);
+        }
         audio_update(&g_game);
 
         u32 bg = 0xFF0A1F28;
@@ -434,6 +437,7 @@ int main(int argc, char *argv[]) {
 
         mpfx_set_lights(&g_game);
         world_draw(&g_game);
+        storyq_draw_world(&g_game);
         mpfx_draw_environment(&g_game);
         mpfx_draw_scene_actors(&g_game);
         mpfx_draw_rem_companion(&g_game);
@@ -442,6 +446,7 @@ int main(int argc, char *argv[]) {
         MATRIX id = MatrixIdentity();
         tiny3d_SetMatrixModelView(&id);
         draw_hud(&g_game, &view);
+        storyq_draw_hud(&g_game, &view);
 
         tiny3d_Flip();
     }
